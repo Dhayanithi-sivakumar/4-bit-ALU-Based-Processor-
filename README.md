@@ -507,7 +507,7 @@ This makes the project suitable for learning the fundamentals of processor datap
 
 ## Author
 
-**[Your Name]**
+**DHAYANITHI S**
 
 ### 64-Bit ALU-Based Processor
 
