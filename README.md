@@ -302,7 +302,7 @@ Input Operand 2       │
 
 ---
 
-## ⏱️ Execution Sequence
+## Execution Sequence
 
 For every operation, the controller performs the following sequence:
 
@@ -406,7 +406,7 @@ The design can be simulated using Verilog-compatible tools such as **Icarus Veri
 
 ---
 
-## 📁 Suggested Project Structure
+## Suggested Project Structure
 
 ```text
 64-bit-alu-processor/
