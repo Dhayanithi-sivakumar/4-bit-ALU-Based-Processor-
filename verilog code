@@ -1,0 +1,444 @@
+module alu(
+    input  [63:0] in1,
+    input  [63:0] in2,
+    input  [63:0] opcode,
+    output reg [63:0] out
+);
+
+always @(*) begin
+    case (opcode)
+
+        64'h0: out = in1 + in2;          // ADD
+        64'h1: out = in1 - in2;          // SUB
+        64'h2: out = in1 * in2;          // MUL
+
+        // Division
+        64'h3: begin
+            if (in2 == 64'd0)
+                out = 64'd0;
+            else
+                out = in1 / in2;
+        end
+
+        64'h4: out = in1 >> in2;         // RIGHT SHIFT
+        64'h5: out = in1 << in2;         // LEFT SHIFT
+        64'h6: out = (in1 < in2);        // LESS THAN
+        64'h7: out = (in1 > in2);        // GREATER THAN
+        64'h8: out = in1 & in2;          // AND
+        64'h9: out = in1 | in2;          // OR
+        64'hA: out = in1 ^ in2;          // XOR
+        64'hB: out = ~in1;               // NOT
+
+        default: out = 64'd0;
+
+    endcase
+end
+
+endmodule
+
+
+/////////////////////////////////////
+// MEMORY
+/////////////////////////////////////
+
+module memory(
+    input        wr,
+    input        clk,
+    input [63:0] data_in,
+    input [2:0]  address,
+    output [63:0] data_out
+);
+
+reg [63:0] mem [0:7];
+
+// Synchronous write
+always @(posedge clk) begin
+    if (wr)
+        mem[address] <= data_in;
+end
+
+// Asynchronous read
+assign data_out = mem[address];
+
+endmodule
+
+
+/////////////////////////////////////
+// PIPO REGISTER
+/////////////////////////////////////
+
+module pipo(
+    input        clk,
+    input        rst,
+    input        en,
+    input [63:0] in,
+    output reg [63:0] out
+);
+
+always @(posedge clk) begin
+
+    if (rst)
+        out <= 64'd0;
+
+    else if (en)
+        out <= in;
+
+end
+
+endmodule
+
+
+/////////////////////////////////////
+// CONTROLLER
+/////////////////////////////////////
+
+module controller(
+    input        clk,
+    input        rst,
+
+    input [63:0] in1,
+    input [63:0] in2,
+    input [63:0] opcode,
+    input [63:0] out_mem,
+
+    output reg        wr,
+    output reg        en1,
+    output reg        en2,
+    output reg        en3,
+
+    output reg [2:0]  address,
+    output reg [63:0] data_in
+);
+
+reg [2:0] present_state;
+reg [2:0] next_state;
+
+reg [3:0] count;
+
+parameter
+    s0 = 3'd0,
+    s1 = 3'd1,
+    s2 = 3'd2,
+    s3 = 3'd3,
+    s4 = 3'd4,
+    s5 = 3'd5,
+    s6 = 3'd6;
+
+
+//----------------------------------
+// State and counter registers
+//----------------------------------
+
+always @(posedge clk) begin
+
+    if (rst) begin
+        present_state <= s0;
+        count <= 4'd0;
+    end
+
+    else begin
+
+        present_state <= next_state;
+
+        // Reset counter after completing operation
+        if (present_state == s6)
+            count <= 4'd0;
+
+        else
+            count <= count + 4'd1;
+
+    end
+
+end
+
+
+//----------------------------------
+// Next state and output logic
+//----------------------------------
+
+always @(*) begin
+
+    // Default values
+    wr      = 1'b0;
+    en1     = 1'b0;
+    en2     = 1'b0;
+    en3     = 1'b0;
+
+    address = 3'd0;
+    data_in = 64'd0;
+
+    next_state = present_state;
+
+
+    case (present_state)
+
+        //----------------------------------
+        // Store in1 at memory location 0
+        //----------------------------------
+
+        s0: begin
+
+            wr      = 1'b1;
+            address = 3'd0;
+            data_in = in1;
+
+            if (count == 4'd2)
+                next_state = s1;
+
+        end
+
+
+        //----------------------------------
+        // Store in2 at memory location 1
+        //----------------------------------
+
+        s1: begin
+
+            wr      = 1'b1;
+            address = 3'd1;
+            data_in = in2;
+
+            if (count == 4'd4)
+                next_state = s2;
+
+        end
+
+
+        //----------------------------------
+        // Store opcode at memory location 2
+        //----------------------------------
+
+        s2: begin
+
+            wr      = 1'b1;
+            address = 3'd2;
+            data_in = opcode;
+
+            if (count == 4'd6)
+                next_state = s3;
+
+        end
+
+
+        //----------------------------------
+        // Read memory[0] -> PIPO1
+        //----------------------------------
+
+        s3: begin
+
+            wr      = 1'b0;
+            address = 3'd0;
+
+            en1 = 1'b1;
+
+            if (count == 4'd8)
+                next_state = s4;
+
+        end
+
+
+        //----------------------------------
+        // Read memory[1] -> PIPO2
+        //----------------------------------
+
+        s4: begin
+
+            wr      = 1'b0;
+            address = 3'd1;
+
+            en2 = 1'b1;
+
+            if (count == 4'd10)
+                next_state = s5;
+
+        end
+
+
+        //----------------------------------
+        // Read memory[2] -> PIPO3
+        //----------------------------------
+
+        s5: begin
+
+            wr      = 1'b0;
+            address = 3'd2;
+
+            en3 = 1'b1;
+
+            if (count == 4'd12)
+                next_state = s6;
+
+        end
+
+
+        //----------------------------------
+        // Store ALU output in memory[3]
+        //----------------------------------
+
+        s6: begin
+
+            wr      = 1'b1;
+            address = 3'd3;
+            data_in = out_mem;
+
+            // Start a new operation
+            next_state = s0;
+
+        end
+
+
+        //----------------------------------
+        // Safety case
+        //----------------------------------
+
+        default: begin
+
+            next_state = s0;
+
+        end
+
+    endcase
+
+end
+
+endmodule
+
+
+/////////////////////////////////////
+// TOP MODULE
+/////////////////////////////////////
+
+module top(
+    input        clk,
+    input        op_en,
+    input        rst,
+
+    input [63:0] in1,
+    input [63:0] in2,
+    input [63:0] opcode,
+
+    output [63:0] result
+);
+
+
+//----------------------------------
+// Internal wires
+//----------------------------------
+
+wire [63:0] mem_data;
+
+wire [63:0] pipo1_out;
+wire [63:0] pipo2_out;
+wire [63:0] pipo3_out;
+
+wire [63:0] alu_out;
+
+wire        wr;
+wire        en1;
+wire        en2;
+wire        en3;
+
+wire [2:0]  address;
+wire [63:0] data_in;
+
+
+//----------------------------------
+// ALU
+//----------------------------------
+
+alu a1 (
+    .in1    (pipo1_out),
+    .in2    (pipo2_out),
+    .opcode (pipo3_out),
+    .out    (alu_out)
+);
+
+
+//----------------------------------
+// Memory
+//----------------------------------
+
+memory m1 (
+    .wr       (wr),
+    .clk      (clk),
+    .data_in  (data_in),
+    .address  (address),
+    .data_out (mem_data)
+);
+
+
+//----------------------------------
+// PIPO 1
+// Stores operand 1
+//----------------------------------
+
+pipo p1 (
+    .clk (clk),
+    .rst (rst),
+    .en  (en1),
+    .in  (mem_data),
+    .out (pipo1_out)
+);
+
+
+//----------------------------------
+// PIPO 2
+// Stores operand 2
+//----------------------------------
+
+pipo p2 (
+    .clk (clk),
+    .rst (rst),
+    .en  (en2),
+    .in  (mem_data),
+    .out (pipo2_out)
+);
+
+
+//----------------------------------
+// PIPO 3
+// Stores opcode
+//----------------------------------
+
+pipo p3 (
+    .clk (clk),
+    .rst (rst),
+    .en  (en3),
+    .in  (mem_data),
+    .out (pipo3_out)
+);
+
+
+//----------------------------------
+// Controller
+//----------------------------------
+
+controller c1 (
+    .clk         (clk),
+    .rst         (rst),
+
+    .in1         (in1),
+    .in2         (in2),
+    .opcode      (opcode),
+    .out_mem     (alu_out),
+
+    .wr          (wr),
+    .en1         (en1),
+    .en2         (en2),
+    .en3         (en3),
+
+    .address     (address),
+    .data_in     (data_in)
+);
+
+
+//----------------------------------
+// Output
+//
+// Memory location 3 contains the
+// result after the operation.
+//----------------------------------
+
+assign result = alu_out;
+
+endmodule
