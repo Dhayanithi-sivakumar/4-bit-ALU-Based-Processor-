@@ -1,5 +1,3 @@
-# 4-bit-ALU-Based-Processor-
-
 # 64-Bit ALU-Based Processor
 
 ## Overview
